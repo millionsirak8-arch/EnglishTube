@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111d25"><title>EnglishTube</title>
+<style>
+:root{--bg:#121e25;--panel:#1b2b32;--active:#1d3935;--text:#f5f7f7;--muted:#a9b5b4;--gold:#c7b98e;--lime:#a5ed38}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font-family:Arial,sans-serif}
+header{text-align:center;padding:13px;background:#101920}.logo{font-size:24px;font-weight:850;color:var(--lime)}.logo span{color:white}.tag{font-size:11px;color:var(--muted)}
+main{max-width:900px;margin:auto}.player{aspect-ratio:16/9;background:#05090c}.player iframe{width:100%;height:100%;border:0}
+.url{display:flex;gap:8px;padding:11px;background:#17262e}input{flex:1;min-width:0;background:#0d171e;color:white;border:1px solid #40565c;border-radius:8px;padding:12px;font:inherit}
+button{border:0;border-radius:9px;padding:11px 14px;background:var(--lime);color:#18220d;font-weight:800;cursor:pointer}button.alt{background:#2b4149;color:#eef5f3;border:1px solid #4a6066}
+#status{padding:9px 13px;color:var(--muted);font-size:12px;line-height:1.5}
+#captions{padding:14px;max-height:58vh;overflow:auto;scroll-behavior:smooth}.line{padding:9px 11px;margin:5px 0 9px;border-radius:13px}.line.active{background:var(--active)}
+.en{font-size:clamp(19px,4.4vw,26px);font-weight:750;line-height:1.7;word-spacing:3px}.word{display:inline-block;padding:0 2px;border-radius:6px}.word.hot{outline:2px solid var(--lime);background:#29483b}
+.am{font-size:16px;line-height:1.7;color:var(--gold);margin-top:3px}
+.controls{display:flex;gap:8px;flex-wrap:wrap;padding:11px;background:#0d171e}.controls button{flex:1;min-width:75px;border-radius:30px}
+.panel{margin:13px;padding:14px;background:var(--panel);border:1px solid #30454b;border-radius:12px}.panel h3{margin:0 0 8px;font-size:15px}.note{font-size:12px;color:var(--muted);line-height:1.5}
+#wordInfo{color:var(--gold);font-size:14px;margin-top:8px;min-height:20px}
+@media(min-width:700px){.panel{padding:18px}#captions{padding:24px 32px}.en{font-size:25px}}
+</style></head>
+<body>
+<header><div class="logo">▶ <span>English</span>Tube</div><div class="tag">Watch · Understand · Speak · ተማር</div></header>
+<main>
+<div class="player"><div id="player"></div></div>
+<div class="url"><input id="url" placeholder="Paste YouTube video link…"><button id="load">Load video</button></div>
+<div id="status">Paste a YouTube link. The app will look for available English captions automatically.</div>
+<section id="captions"><div class="line active"><div class="en">Your subtitles will appear here.</div><div class="am">የአማርኛ ትርጉም እዚህ ይታያል።</div></div></section>
+<div class="controls"><button class="alt" id="play">▶ Play</button><button class="alt" id="pause">Ⅱ Pause</button><button class="alt" id="prev">↶ Back</button><button class="alt" id="next">Next ↷</button><button class="alt" id="listen">🔊 Listen</button></div>
+<div class="panel"><h3>Word meaning · የቃል ትርጉም</h3><div class="note">Tap any English word to see its Amharic meaning.</div><div id="wordInfo">Tap a word in the subtitles.</div></div>
+<div class="panel"><h3>Important note</h3><div class="note">Automatic captions work only when the video has English captions that the server can access. Videos without accessible captions need a separate speech-to-text service and permission to process their audio. A YouTube link alone does not let a normal webpage directly listen to the embedded video's sound.</div></div>
+</main>
+<script>
+let yt=null,items=[],active=0,sync=null;
+const $=id=>document.getElementById(id);
+function getId(s){try{let u=new URL(s.trim()),v='';if(u.hostname==='youtu.be')v=u.pathname.split('/').filter(Boolean)[0]||'';else if(/(^|\.)youtube\.com$/.test(u.hostname)){v=u.pathname==='/watch'?u.searchParams.get('v')||'':(u.pathname.match(/^\/(?:embed|shorts|live)\/([^/?]+)/)||[])[1]||''}return /^[\w-]{11}$/.test(v)?v:null}catch(e){return null}}
+function setStatus(s){$('status').textContent=s}
+function loadPlayer(id){$('player').innerHTML='<div id="ytbox" style="width:100%;height:100%"></div>';function go(){if(!window.YT?.Player){setTimeout(go,250);return}if(yt?.destroy)yt.destroy();yt=new YT.Player('ytbox',{videoId:id,width:'100%',height:'100%',playerVars:{playsinline:1,rel:0},events:{onReady:()=>{setStatus('Video ready. Loading available English captions…');startSync()},onError:()=>setStatus('This video cannot be embedded. Try another video.')}})}go()}
+$('load').onclick=async()=>{let id=getId($('url').value);if(!id){setStatus('Please enter a valid YouTube link.');return}loadPlayer(id);setStatus('Looking for English captions…');$('captions').innerHTML='';try{let r=await fetch('/api/transcript/'+id);let d=await r.json();if(!r.ok)throw Error(d.detail||'Could not retrieve captions');items=d.captions||[];active=0;render();setStatus('Loaded '+items.length+' English caption segments. Translating to Amharic…');for(let i=0;i<items.length;i+=8){let batch=items.slice(i,i+8);await Promise.all(batch.map(async(x)=>{try{let tr=await fetch('/api/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:x.en})});let td=await tr.json();x.am=td.translation||''}catch(e){x.am=''}}));render()}setStatus('Captions loaded. Video playback will follow the subtitle timing.')}catch(e){setStatus('Automatic captions unavailable: '+e.message+'. This video may not have accessible English captions.')}}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function render(){let h=$('captions');h.innerHTML='';items.forEach((x,i)=>{let div=document.createElement('div');div.className='line'+(i===active?' active':'');div.innerHTML='<div class="en">'+x.en.split(/(\s+)/).map(w=>w.trim()?'<span class="word" data-word="'+esc(w.replace(/[.,!?;:]/g,''))+'">'+esc(w)+'</span>':esc(w)).join('')+'</div><div class="am">'+esc(x.am||'ትርጉም በመጠበቅ ላይ…')+'</div>';h.appendChild(div)})}
+function startSync(){if(sync)clearInterval(sync);sync=setInterval(()=>{if(!yt?.getCurrentTime||!items.length)return;let t=yt.getCurrentTime(),n=0;for(let i=0;i<items.length;i++)if(items[i].start<=t)n=i;if(n!==active){active=n;render();document.querySelector('.line.active')?.scrollIntoView({block:'center',behavior:'smooth'})}},250)}
+$('captions').onclick=async e=>{let w=e.target.closest('.word');if(!w)return;let word=w.dataset.word;$('wordInfo').textContent='በመተርጎም ላይ…';try{let r=await fetch('/api/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:word})});let d=await r.json();$('wordInfo').textContent=word+' — '+(d.translation||'ትርጉም አልተገኘም')}catch(e){$('wordInfo').textContent='Translation service unavailable.'}};
+$('play').onclick=()=>yt?.playVideo?.();$('pause').onclick=()=>yt?.pauseVideo?.();
+$('prev').onclick=()=>{if(active>0){active--;render();yt?.seekTo?.(items[active].start,true)}};
+$('next').onclick=()=>{if(active<items.length-1){active++;render();yt?.seekTo?.(items[active].start,true)}};
+$('listen').onclick=()=>{if(items[active]&&window.speechSynthesis){speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(items[active].en);u.lang='en-US';speechSynthesis.speak(u)}};
+let s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s);
+</script></body></html>
